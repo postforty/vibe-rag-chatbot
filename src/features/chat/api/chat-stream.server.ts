@@ -4,6 +4,7 @@ import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 
 import {
   createGeminiEmbedder,
+  expandNeighborChunks,
   verifyDocumentSearch,
 } from '@/features/admin-documents/server';
 import { getServerEnv } from '@/shared/config/env.server';
@@ -28,8 +29,8 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
       try {
         const embedder = createGeminiEmbedder();
         const matches = await verifyDocumentSearch(question, embedder, {
-          matchThreshold: 0.5,
-          matchCount: 5,
+          matchThreshold: 0.35,
+          matchCount: 10,
         });
 
         if (matches.length === 0) {
@@ -39,7 +40,12 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
           return;
         }
 
-        const sources = toSourceCitations(matches);
+        const expandedMatches = await expandNeighborChunks(matches, {
+          topK: 3,
+          windowSize: 1,
+        });
+
+        const sources = toSourceCitations(expandedMatches);
         send({ type: 'sources', sources });
 
         const { geminiApiKey } = getServerEnv();
@@ -50,7 +56,7 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
           streaming: true,
         });
 
-        const prompt = buildRagPrompt(question, matches);
+        const prompt = buildRagPrompt(question, expandedMatches);
         const stream = await model.stream(prompt);
 
         for await (const chunk of stream) {
