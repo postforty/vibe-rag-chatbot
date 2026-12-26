@@ -5,6 +5,7 @@ import { MaterialIcon } from "@/shared/ui";
 import { AppSidebar } from "@/widgets/app-shell";
 import type { SourceCitation } from "@/entities/chat";
 import { MarkdownContent } from "./markdown-content";
+import { SourceDetailModal } from "./source-detail-modal";
 
 interface ChatMessage {
   id: string;
@@ -23,6 +24,9 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedSource, setSelectedSource] = useState<SourceCitation | null>(
+    null,
+  );
 
   const handleNewChat = () => {
     setMessages([]);
@@ -261,13 +265,18 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
                   {msg.sources && msg.sources.length > 0 && (
                     <div className="mt-gutter-md pt-gutter-sm border-t border-light-outline-variant flex flex-wrap gap-gutter-xs">
                       {msg.sources.map((src, idx) => (
-                        <span
+                        <button
                           key={`${msg.id}-src-${idx}`}
-                          className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-mono text-mono-sm border border-light-outline-variant"
+                          type="button"
+                          onClick={() => setSelectedSource(src)}
+                          className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-mono text-mono-sm border border-light-outline-variant hover:border-light-primary hover:text-light-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary transition-colors duration-state-change cursor-pointer"
                         >
                           <MaterialIcon name="description" className="text-[14px]" />
-                          {src.title}
-                        </span>
+                          <span>{src.title}</span>
+                          {src.page !== null && (
+                            <span className="text-light-outline">· p.{src.page}</span>
+                          )}
+                        </button>
                       ))}
                     </div>
                   )}
@@ -316,6 +325,11 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
           </form>
         </div>
       </div>
+
+      <SourceDetailModal
+        source={selectedSource}
+        onClose={() => setSelectedSource(null)}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import 'server-only';
 
 export { createRagAnswerStream } from './api/chat-stream.server';
+export { getDocumentChunks } from './api/document-chunks.server';
 export { submitAnswerFeedback } from './api/feedback.server';
 export { generateFollowUpSuggestions } from './api/follow-ups.server';
 export {

@@ -78,21 +78,36 @@ export function parseQueryIntent(raw: string): QueryIntent {
   return 'rag';
 }
 
+export function extractPageNumber(
+  content: string,
+  fallbackPage: number | null,
+): number | null {
+  if (fallbackPage !== null) {
+    return fallbackPage;
+  }
+  const match = content.match(/--\s*(\d+)\s*of\s*\d+\s*--/i);
+  if (match && match[1]) {
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 export function toSourceCitations(chunks: RetrievedChunk[]): SourceCitation[] {
   const seen = new Set<string>();
   const citations: SourceCitation[] = [];
 
   for (const chunk of chunks) {
-    const key = `${chunk.documentId}:${chunk.section ?? ''}:${chunk.page ?? ''}`;
-    if (seen.has(key)) {
+    if (seen.has(chunk.documentId)) {
       continue;
     }
-    seen.add(key);
+    seen.add(chunk.documentId);
+    const page = extractPageNumber(chunk.content, chunk.page);
     citations.push({
       documentId: chunk.documentId,
       title: chunk.title,
       section: chunk.section,
-      page: chunk.page,
+      page,
       snippet: chunk.content.slice(0, 180),
     });
   }
