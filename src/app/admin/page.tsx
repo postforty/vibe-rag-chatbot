@@ -2,13 +2,26 @@ import { io } from "next/cache";
 import { Suspense } from "react";
 
 import { AdminDocumentsWorkspace } from "@/features/admin-documents";
+import { SidebarUserCard } from "@/features/auth";
 import { requireAdminSession } from "@/features/auth/server";
 
 async function AdminGate() {
   await io();
-  await requireAdminSession();
+  const session = await requireAdminSession();
 
-  return <AdminDocumentsWorkspace />;
+  return (
+    <AdminDocumentsWorkspace
+      userSlot={
+        <SidebarUserCard
+          user={{
+            email: session.email,
+            role: session.role,
+            department: session.department,
+          }}
+        />
+      }
+    />
+  );
 }
 
 export default function AdminPage() {

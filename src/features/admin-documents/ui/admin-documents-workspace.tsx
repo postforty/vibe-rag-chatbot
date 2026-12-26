@@ -7,7 +7,13 @@ import { AppSidebar } from "@/widgets/app-shell";
 
 type UploadTab = "file" | "url" | "text";
 
-export function AdminDocumentsWorkspace() {
+export interface AdminDocumentsWorkspaceProps {
+  userSlot?: React.ReactNode;
+}
+
+export function AdminDocumentsWorkspace({
+  userSlot,
+}: AdminDocumentsWorkspaceProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<UploadTab>("file");
 
@@ -16,6 +22,7 @@ export function AdminDocumentsWorkspace() {
       <AppSidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        userSlot={userSlot}
         topAction={
           <Link
             href="/"

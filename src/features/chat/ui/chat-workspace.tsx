@@ -4,7 +4,11 @@ import { useState } from "react";
 import { MaterialIcon } from "@/shared/ui";
 import { AppSidebar } from "@/widgets/app-shell";
 
-export function ChatWorkspace() {
+export interface ChatWorkspaceProps {
+  userSlot?: React.ReactNode;
+}
+
+export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -12,6 +16,7 @@ export function ChatWorkspace() {
       <AppSidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        userSlot={userSlot}
         topAction={
           <button
             type="button"
