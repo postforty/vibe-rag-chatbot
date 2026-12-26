@@ -10,6 +10,13 @@ export interface SourceCitation {
 
 export type FeedbackRating = 'up' | 'down';
 
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;

@@ -7,7 +7,21 @@ export interface MarkdownContentProps {
   content: string;
 }
 
+/**
+ * GFM 파서에서 닫는 `**` 앞이 구두점(`)`, `'`, `"`, `` ` ``)이고
+ * 바로 뒤가 문자(한글 조사 등)일 때 굵게 처리가 깨지는 문제를 보정합니다.
+ */
+function normalizeMarkdownEmphasis(markdown: string): string {
+  return markdown
+    .replace(/\*\*([^*()\n]+)(\([^()\n]+\))\*\*(?=[가-힣A-Za-z0-9])/g, "**$1**$2")
+    .replace(/\*\*'([^'\n]+)'\*\*/g, "'**$1**'")
+    .replace(/\*\*"([^"\n]+)"\*\*/g, '"**$1**"')
+    .replace(/\*\*`([^`\n]+)`\*\*/g, "`$1`");
+}
+
 export function MarkdownContent({ content }: MarkdownContentProps) {
+  const normalizedContent = normalizeMarkdownEmphasis(content);
+
   return (
     <div className="space-y-2.5 leading-relaxed break-words">
       <ReactMarkdown
@@ -91,7 +105,7 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
           ),
         }}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     </div>
   );

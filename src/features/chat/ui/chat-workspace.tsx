@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { MaterialIcon } from "@/shared/ui";
 import { AppSidebar } from "@/widgets/app-shell";
-import type { SourceCitation } from "@/entities/chat";
+import type { ConversationSummary, SourceCitation } from "@/entities/chat";
 import { MarkdownContent } from "./markdown-content";
 import { SourceDetailModal } from "./source-detail-modal";
 
@@ -24,15 +30,100 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null);
+  const [isLoadingConversations, setIsLoadingConversations] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedSource, setSelectedSource] = useState<SourceCitation | null>(
     null,
   );
 
+  const fetchConversations = useCallback(async () => {
+    setIsLoadingConversations(true);
+    try {
+      const response = await fetch("/api/chat/conversations");
+      if (!response.ok) {
+        setConversations([]);
+        return;
+      }
+      const data = (await response.json()) as {
+        conversations?: ConversationSummary[];
+      };
+      setConversations(data.conversations ?? []);
+    } catch {
+      // 비로그인 또는 일시적 네트워크 오류 시 빈 목록으로 표시
+      setConversations([]);
+    } finally {
+      setIsLoadingConversations(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchConversations();
+  }, [fetchConversations]);
+
   const handleNewChat = () => {
+    setActiveConversationId(null);
     setMessages([]);
     setInput("");
     setSidebarOpen(false);
+  };
+
+  const handleSelectConversation = async (conversationId: string) => {
+    if (isLoading || conversationId === activeConversationId) {
+      setSidebarOpen(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `/api/chat/conversations/${encodeURIComponent(conversationId)}`,
+      );
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        messages?: Array<{
+          id: string;
+          role: "user" | "assistant";
+          content: string;
+          sources?: SourceCitation[];
+          followUpSuggestions?: string[];
+        }>;
+      };
+      setActiveConversationId(conversationId);
+      setMessages(
+        (data.messages ?? []).map((msg) => ({
+          id: msg.id,
+          role: msg.role,
+          content: msg.content,
+          sources: msg.sources ?? [],
+          followUps: msg.followUpSuggestions ?? [],
+        })),
+      );
+      setSidebarOpen(false);
+    } catch {
+      // 목록 선택 실패 시 현재 화면 유지
+    }
+  };
+
+  const handleDeleteConversation = async (conversationId: string) => {
+    try {
+      const response = await fetch(
+        `/api/chat/conversations/${encodeURIComponent(conversationId)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) return;
+      setConversations((prev) =>
+        prev.filter((item) => item.id !== conversationId),
+      );
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+    } catch {
+      // 삭제 실패 시 목록 유지
+    }
   };
 
   const submitQuestion = async (overrideQuestion?: string) => {
@@ -63,6 +154,29 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
     setMessages((prev) => [...prev, userMessage, assistantMessage]);
     setInput("");
     setIsLoading(true);
+
+    let targetConversationId = activeConversationId;
+    if (!targetConversationId) {
+      try {
+        const createRes = await fetch("/api/chat/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: question }),
+        });
+        if (createRes.ok) {
+          const created = (await createRes.json()) as {
+            conversation?: ConversationSummary;
+          };
+          if (created.conversation) {
+            targetConversationId = created.conversation.id;
+            setActiveConversationId(created.conversation.id);
+            setConversations((prev) => [created.conversation!, ...prev]);
+          }
+        }
+      } catch {
+        // 비로그인 상태 등에서는 세션 저장 없이 채팅 계속 진행
+      }
+    }
 
     try {
       const response = await fetch("/api/chat", {
@@ -125,6 +239,34 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
         }
       }
 
+      if (targetConversationId && accumulatedAnswer) {
+        void fetch(
+          `/api/chat/conversations/${encodeURIComponent(targetConversationId)}/messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userContent: question,
+              assistantContent: accumulatedAnswer,
+              sources: accumulatedSources,
+            }),
+          },
+        ).then((res) => {
+          if (res.ok) {
+            const nowIso = new Date().toISOString();
+            setConversations((prev) => {
+              const target = prev.find((c) => c.id === targetConversationId);
+              if (!target) return prev;
+              const updated = { ...target, updatedAt: nowIso };
+              return [
+                updated,
+                ...prev.filter((c) => c.id !== targetConversationId),
+              ];
+            });
+          }
+        });
+      }
+
       if (accumulatedAnswer && accumulatedSources.length > 0) {
         void fetch("/api/chat/follow-ups", {
           method: "POST",
@@ -180,12 +322,65 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
     }
   };
 
+  const activeConversationTitle =
+    conversations.find((item) => item.id === activeConversationId)?.title ??
+    "새 대화";
+
+  const sidebarNavContent = isLoadingConversations ? (
+    <div className="px-gutter-sm py-gutter-lg text-center">
+      <p className="font-body text-body-sm text-light-on-surface-variant">
+        대화 이력 불러오는 중...
+      </p>
+    </div>
+  ) : conversations.length === 0 ? (
+    <div className="px-gutter-sm py-gutter-lg text-center">
+      <p className="font-body text-body-sm text-light-on-surface-variant">
+        저장된 대화 이력이 없습니다.
+      </p>
+    </div>
+  ) : (
+    <ul className="flex flex-col gap-gutter-xs">
+      {conversations.map((item) => {
+        const isActive = item.id === activeConversationId;
+        return (
+          <li key={item.id} className="group relative flex items-center">
+            <button
+              type="button"
+              onClick={() => void handleSelectConversation(item.id)}
+              aria-current={isActive ? "true" : undefined}
+              className={`w-full min-h-[40px] pl-gutter-sm pr-10 py-gutter-xs rounded text-left font-body text-body-sm flex items-center gap-gutter-xs transition-colors duration-state-change ${
+                isActive
+                  ? "bg-light-primary-tint text-light-on-primary-tint font-medium border border-light-primary/20"
+                  : "text-light-on-surface hover:bg-light-surface-container border border-transparent"
+              }`}
+            >
+              <MaterialIcon
+                name="chat_bubble_outline"
+                className="text-[16px] shrink-0 text-light-on-surface-variant"
+              />
+              <span className="truncate">{item.title}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteConversation(item.id)}
+              aria-label={`${item.title} 삭제`}
+              className="absolute right-1 inline-flex items-center justify-center w-7 h-7 rounded text-light-on-surface-variant hover:text-red-600 hover:bg-light-surface-container-highest opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-state-change"
+            >
+              <MaterialIcon name="delete" className="text-[16px]" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-light-surface">
+    <div className="h-dvh overflow-hidden flex flex-col lg:flex-row bg-light-surface">
       <AppSidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         userSlot={userSlot}
+        navContent={sidebarNavContent}
         topAction={
           <button
             type="button"
@@ -198,9 +393,9 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
         }
       />
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen bg-light-surface">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden bg-light-surface">
         {/* Mobile Top Header (< lg) */}
-        <header className="sticky top-0 z-30 lg:hidden bg-light-surface-container-lowest border-b border-light-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-sm">
+        <header className="shrink-0 z-30 lg:hidden bg-light-surface-container-lowest border-b border-light-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-sm">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
@@ -225,10 +420,10 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
         </header>
 
         {/* Desktop Subtle Context Bar */}
-        <div className="hidden lg:flex items-center justify-between px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-b border-light-outline-variant">
-          <div className="flex items-center gap-gutter-md">
-            <span className="font-title text-title-md text-light-on-surface">
-              새 대화
+        <div className="hidden lg:flex shrink-0 items-center justify-between px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-b border-light-outline-variant">
+          <div className="flex items-center gap-gutter-md min-w-0">
+            <span className="font-title text-title-md text-light-on-surface truncate">
+              {activeConversationTitle}
             </span>
             <span className="inline-flex items-center gap-1.5 px-gutter-sm py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-mono text-mono-sm border border-light-outline-variant">
               <span
@@ -241,7 +436,8 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
         </div>
 
         {/* Main Scrollable Chat Container */}
-        <main className="flex-1 w-full max-w-4xl mx-auto px-gutter-lg lg:px-gutter-xl py-gutter-xl pb-40 flex flex-col gap-gutter-xl">
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <main className="w-full min-h-full max-w-4xl mx-auto px-gutter-lg lg:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-xl">
           {messages.length === 0 ? (
             <section
               aria-label="초기 안내 화면"
@@ -338,10 +534,11 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
               ))}
             </section>
           )}
-        </main>
+          </main>
+        </div>
 
         {/* Fixed Bottom Natural Language Input Bar */}
-        <div className="sticky bottom-0 z-20 bg-light-surface/95 border-t border-light-outline-variant px-gutter-lg lg:px-gutter-xl py-gutter-md">
+        <div className="shrink-0 z-20 bg-light-surface/95 border-t border-light-outline-variant px-gutter-lg lg:px-gutter-xl py-gutter-md">
           <form
             onSubmit={handleSubmit}
             className="max-w-4xl mx-auto flex flex-col gap-gutter-xs"

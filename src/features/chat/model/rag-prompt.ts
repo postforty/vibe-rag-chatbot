@@ -115,6 +115,9 @@ export function toSourceCitations(chunks: RetrievedChunk[]): SourceCitation[] {
   return citations;
 }
 
+const MARKDOWN_EMPHASIS_RULE =
+  '마크다운 작성 시 강조 기호(**) 안에는 괄호(), 따옴표(\', "), 백틱(`)을 넣지 마세요. (예: **도쿄**(東京)입니다., \'**결제**\'로)';
+
 export function buildRagPrompt(
   question: string,
   chunks: RetrievedChunk[],
@@ -132,6 +135,7 @@ export function buildRagPrompt(
     '당신은 사내 규정과 업무 매뉴얼을 기반으로 답변하는 AI 어시스턴트입니다.',
     '이전 대화 맥락이 있다면 자연스럽게 이어서 이해하고("이것", "그것" 등의 지시어 해석 포함), 사내 규정과 수치에 관한 내용은 반드시 아래 [참고 문서]에 명시된 내용만 근거로 답변하세요.',
     '근거가 없으면 추측하지 말고 관련 문서를 찾지 못했다고 답하세요.',
+    MARKDOWN_EMPHASIS_RULE,
     ...(historyText ? ['', '[이전 대화]', historyText] : []),
     '',
     '[참고 문서]',
@@ -150,6 +154,7 @@ export function buildGeneralPrompt(
   return [
     '당신은 친절하고 유능한 AI 어시스턴트입니다.',
     '이 질문은 사내 문서 검색이 필요 없는 일반 질문입니다. 이전 대화 맥락이 있다면 자연스럽게 참고하여 정확하고 간결하게 답변하세요.',
+    MARKDOWN_EMPHASIS_RULE,
     ...(historyText ? ['', '[이전 대화]', historyText] : []),
     '',
     `[질문]\n${question}`,
