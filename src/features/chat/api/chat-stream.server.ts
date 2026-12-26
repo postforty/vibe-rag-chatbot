@@ -10,14 +10,33 @@ import {
 import { getServerEnv } from '@/shared/config/env.server';
 
 import {
+  buildGeneralPrompt,
+  buildQueryClassificationPrompt,
   buildRagPrompt,
   NO_CONTEXT_ANSWER,
+  parseQueryIntent,
   toSourceCitations,
+  type ConversationMessage,
 } from '../model/rag-prompt';
 
 export const GEMINI_CHAT_MODEL = 'gemini-3.5-flash-lite';
 
-export function createRagAnswerStream(question: string): ReadableStream<Uint8Array> {
+function extractChunkText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part === 'string' ? part : (part as { text?: string }).text ?? ''))
+      .join('');
+  }
+  return '';
+}
+
+export function createRagAnswerStream(
+  question: string,
+  history: ConversationMessage[] = [],
+): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
 
   return new ReadableStream<Uint8Array>({
@@ -27,6 +46,41 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
       };
 
       try {
+        const { geminiApiKey } = getServerEnv();
+        const classifier = new ChatGoogleGenerativeAI({
+          apiKey: geminiApiKey,
+          model: GEMINI_CHAT_MODEL,
+          temperature: 0,
+        });
+
+        const classificationResult = await classifier.invoke(
+          buildQueryClassificationPrompt(question, history),
+        );
+        const intent = parseQueryIntent(extractChunkText(classificationResult.content));
+
+        const model = new ChatGoogleGenerativeAI({
+          apiKey: geminiApiKey,
+          model: GEMINI_CHAT_MODEL,
+          temperature: intent === 'general' ? 0.5 : 0.2,
+          streaming: true,
+        });
+
+        if (intent === 'general') {
+          send({ type: 'sources', sources: [] });
+          const prompt = buildGeneralPrompt(question, history);
+          const stream = await model.stream(prompt);
+
+          for await (const chunk of stream) {
+            const text = extractChunkText(chunk.content);
+            if (text) {
+              send({ type: 'token', content: text });
+            }
+          }
+
+          send({ type: 'done' });
+          return;
+        }
+
         const embedder = createGeminiEmbedder();
         const matches = await verifyDocumentSearch(question, embedder, {
           matchThreshold: 0.35,
@@ -48,27 +102,11 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
         const sources = toSourceCitations(expandedMatches);
         send({ type: 'sources', sources });
 
-        const { geminiApiKey } = getServerEnv();
-        const model = new ChatGoogleGenerativeAI({
-          apiKey: geminiApiKey,
-          model: GEMINI_CHAT_MODEL,
-          temperature: 0.2,
-          streaming: true,
-        });
-
-        const prompt = buildRagPrompt(question, expandedMatches);
+        const prompt = buildRagPrompt(question, expandedMatches, history);
         const stream = await model.stream(prompt);
 
         for await (const chunk of stream) {
-          const text =
-            typeof chunk.content === 'string'
-              ? chunk.content
-              : Array.isArray(chunk.content)
-                ? chunk.content
-                    .map((part) => (typeof part === 'string' ? part : part.text ?? ''))
-                    .join('')
-                : '';
-
+          const text = extractChunkText(chunk.content);
           if (text) {
             send({ type: 'token', content: text });
           }

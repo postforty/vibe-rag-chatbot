@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 
-import { createRagAnswerStream } from '@/features/chat/server';
+import {
+  createRagAnswerStream,
+  normalizeConversationHistory,
+} from '@/features/chat/server';
 
 export async function POST(request: Request) {
   try {
@@ -15,7 +18,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const stream = createRagAnswerStream(question);
+    const history = normalizeConversationHistory(body.history);
+    const stream = createRagAnswerStream(question, history);
     return new Response(stream, {
       headers: {
         'Content-Type': 'application/x-ndjson; charset=utf-8',

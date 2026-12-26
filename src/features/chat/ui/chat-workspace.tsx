@@ -4,6 +4,7 @@ import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { MaterialIcon } from "@/shared/ui";
 import { AppSidebar } from "@/widgets/app-shell";
 import type { SourceCitation } from "@/entities/chat";
+import { MarkdownContent } from "./markdown-content";
 
 interface ChatMessage {
   id: string;
@@ -46,6 +47,14 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
       sources: [],
     };
 
+    const history = messages
+      .filter((msg) => !msg.isError && msg.content.trim().length > 0)
+      .slice(-10)
+      .map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      }));
+
     setMessages((prev) => [...prev, userMessage, assistantMessage]);
     setInput("");
     setIsLoading(true);
@@ -54,7 +63,7 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, history }),
       });
 
       if (!response.ok || !response.body) {
@@ -229,15 +238,25 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
                   className={
                     msg.role === "user"
                       ? "self-end max-w-[85%] rounded-md bg-light-primary text-light-on-primary px-gutter-lg py-gutter-md font-body text-body-md whitespace-pre-wrap"
-                      : `self-start w-full max-w-prose rounded-md px-gutter-lg py-gutter-md font-body text-body-md whitespace-pre-wrap border ${
+                      : `self-start w-full max-w-prose rounded-md px-gutter-lg py-gutter-md font-body text-body-md border ${
                           msg.isError
-                            ? "bg-light-surface-container-low border-red-300 text-red-700"
+                            ? "bg-light-surface-container-low border-red-300 text-red-700 whitespace-pre-wrap"
                             : "bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface"
                         }`
                   }
                 >
                   <div>
-                    {msg.content || (isLoading && msg.role === "assistant" ? "답변 생성 중..." : "")}
+                    {msg.role === "assistant" && !msg.isError ? (
+                      msg.content ? (
+                        <MarkdownContent content={msg.content} />
+                      ) : isLoading ? (
+                        "답변 생성 중..."
+                      ) : (
+                        ""
+                      )
+                    ) : (
+                      msg.content
+                    )}
                   </div>
                   {msg.sources && msg.sources.length > 0 && (
                     <div className="mt-gutter-md pt-gutter-sm border-t border-light-outline-variant flex flex-wrap gap-gutter-xs">
