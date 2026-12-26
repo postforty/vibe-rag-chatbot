@@ -182,3 +182,13 @@ body {
   color: var(--color-light-on-surface);
   font-family: var(--font-body);
 }
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
