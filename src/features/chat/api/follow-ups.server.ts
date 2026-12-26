@@ -6,7 +6,7 @@ import { getServerEnv } from '@/shared/config/env.server';
 
 import { parseFollowUpSuggestions } from '../model/follow-ups';
 
-export const GEMINI_FOLLOW_UP_MODEL = 'gemini-2.5-flash-lite';
+export const GEMINI_FOLLOW_UP_MODEL = 'gemini-3.5-flash-lite';
 
 export async function generateFollowUpSuggestions(params: {
   question: string;
@@ -26,6 +26,7 @@ export async function generateFollowUpSuggestions(params: {
 
   const prompt = [
     '아래 [근거 문서 조각] 안에 실제 답이 존재하는 연관 추가 질문 2~3개를 한국어 JSON 배열로만 출력하세요.',
+    '마크다운 코드 블록(```json 등)이나 추가 설명 없이 순수 JSON 배열([ ... ])만 반환하세요.',
     '근거 문서 조각에 답이 없는 질문은 절대 만들지 마세요.',
     '',
     '[근거 문서 조각]',

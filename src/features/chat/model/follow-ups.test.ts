@@ -34,4 +34,20 @@ describe('parseFollowUpSuggestions', () => {
   it('returns an empty array for blank input', () => {
     expect(parseFollowUpSuggestions('   ')).toEqual([]);
   });
+
+  it('parses a JSON array wrapped in markdown code fences', () => {
+    const raw = [
+      '```json',
+      '[',
+      '  "다양성 및 포용성 지원(DEIB)과 관련된 복지 제도는 어떤 것이 있나요?",',
+      '  "비혼 선언 지원 기준은 무엇인가요?"',
+      ']',
+      '```',
+    ].join('\n');
+
+    expect(parseFollowUpSuggestions(raw, 3)).toEqual([
+      '다양성 및 포용성 지원(DEIB)과 관련된 복지 제도는 어떤 것이 있나요?',
+      '비혼 선언 지원 기준은 무엇인가요?',
+    ]);
+  });
 });

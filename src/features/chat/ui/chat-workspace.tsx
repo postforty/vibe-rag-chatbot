@@ -12,6 +12,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   sources?: SourceCitation[];
+  followUps?: string[];
   isError?: boolean;
 }
 
@@ -34,8 +35,8 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
     setSidebarOpen(false);
   };
 
-  const submitQuestion = async () => {
-    const question = input.trim();
+  const submitQuestion = async (overrideQuestion?: string) => {
+    const question = (overrideQuestion ?? input).trim();
     if (!question || isLoading) return;
 
     const userMessage: ChatMessage = {
@@ -80,6 +81,8 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let accumulatedAnswer = "";
+      let accumulatedSources: SourceCitation[] = [];
 
       while (true) {
         const { value, done } = await reader.read();
@@ -101,12 +104,14 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
           };
 
           if (event.type === "sources" && Array.isArray(event.sources)) {
+            accumulatedSources = event.sources;
             setMessages((prev) =>
               prev.map((msg) =>
                 msg.id === assistantId ? { ...msg, sources: event.sources } : msg,
               ),
             );
           } else if (event.type === "token" && typeof event.content === "string") {
+            accumulatedAnswer += event.content;
             setMessages((prev) =>
               prev.map((msg) =>
                 msg.id === assistantId
@@ -118,6 +123,33 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
             throw new Error(event.message || "답변 생성 중 오류가 발생했습니다.");
           }
         }
+      }
+
+      if (accumulatedAnswer && accumulatedSources.length > 0) {
+        void fetch("/api/chat/follow-ups", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question,
+            answer: accumulatedAnswer,
+            snippets: accumulatedSources.map((s) => s.snippet),
+          }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data: { suggestions?: string[] } | null) => {
+            if (data?.suggestions && data.suggestions.length > 0) {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantId
+                    ? { ...msg, followUps: data.suggestions }
+                    : msg,
+                ),
+              );
+            }
+          })
+          .catch(() => {
+            // 추천 질문 생성 실패는 주요 답변 흐름을 방해하지 않습니다.
+          });
       }
     } catch (error) {
       const message =
@@ -278,6 +310,28 @@ export function ChatWorkspace({ userSlot }: ChatWorkspaceProps) {
                           )}
                         </button>
                       ))}
+                    </div>
+                  )}
+                  {msg.followUps && msg.followUps.length > 0 && (
+                    <div className="mt-gutter-md pt-gutter-sm border-t border-light-outline-variant space-y-gutter-xs">
+                      <p className="font-label text-label-sm text-light-on-surface-variant flex items-center gap-1">
+                        <MaterialIcon name="lightbulb" className="text-[14px]" />
+                        <span>이어서 질문해 보세요</span>
+                      </p>
+                      <div className="flex flex-wrap gap-gutter-xs">
+                        {msg.followUps.map((suggestion, idx) => (
+                          <button
+                            key={`${msg.id}-fu-${idx}`}
+                            type="button"
+                            disabled={isLoading}
+                            onClick={() => void submitQuestion(suggestion)}
+                            className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary-tint/40 text-light-on-primary-tint font-body text-body-sm border border-light-primary/20 hover:bg-light-primary-tint hover:border-light-primary/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-state-change cursor-pointer text-left"
+                          >
+                            <MaterialIcon name="arrow_forward" className="text-[14px] shrink-0" />
+                            <span>{suggestion}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </article>
