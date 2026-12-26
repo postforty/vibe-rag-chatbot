@@ -1,9 +1,11 @@
+import { io } from "next/cache";
 import { Suspense } from "react";
 
 import { AdminDocumentsWorkspace } from "@/features/admin-documents";
 import { requireAdminSession } from "@/features/auth/server";
 
 async function AdminGate() {
+  await io();
   await requireAdminSession();
 
   return <AdminDocumentsWorkspace />;
