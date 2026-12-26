@@ -36,7 +36,6 @@ export function createRagAnswerStream(question: string): ReadableStream<Uint8Arr
           send({ type: 'sources', sources: [] });
           send({ type: 'token', content: NO_CONTEXT_ANSWER });
           send({ type: 'done' });
-          controller.close();
           return;
         }
 
